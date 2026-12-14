@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111522">
+  <link rel="icon" href="data:,">
+  <title>Kiếm Sĩ — Đêm Quái Vật</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Courier New", monospace;
+      background: #10131d;
+      color: #f5f0d7;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background:
+        radial-gradient(ellipse at 50% 15%, #273249 0, transparent 55%),
+        #10131d;
+    }
+
+    .game-shell { width: min(100%, 1000px); }
+
+    .topline {
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      gap: 16px;
+      margin: 0 0 12px;
+    }
+
+    h1 {
+      margin: 0;
+      color: #f6d77a;
+      font-size: clamp(20px, 4vw, 30px);
+      letter-spacing: 3px;
+      text-shadow: 3px 3px #8c513d;
+    }
+
+    .subtitle {
+      margin: 5px 0 0;
+      color: #aab4bf;
+      font-size: 11px;
+      letter-spacing: 2px;
+    }
+
+    .badge {
+      border: 1px solid #495568;
+      padding: 7px 10px;
+      color: #b6c4ca;
+      font-size: 10px;
+      white-space: nowrap;
+    }
+
+    .frame {
+      position: relative;
+      overflow: hidden;
+      border: 4px solid #596374;
+      background: #182332;
+      box-shadow: 0 0 0 4px #222b39, 0 18px 60px #0009;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+      touch-action: none;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: #0c111bd9;
+      text-align: center;
+    }
+
+    .overlay[hidden] { display: none; }
+
+    .card {
+      width: min(100%, 430px);
+      padding: 24px;
+      border: 2px solid #d5ad59;
+      background: #171d2a;
+      box-shadow: 8px 8px 0 #090c12;
+    }
+
+    .card h2 {
+      margin: 0 0 10px;
+      color: #f6d77a;
+      font-size: clamp(22px, 5vw, 34px);
+      letter-spacing: 3px;
+    }
+
+    .card p {
+      margin: 10px 0 18px;
+      color: #c5ccd0;
+      font-size: 13px;
+      line-height: 1.65;
+    }
+
+    button {
+      border: 0;
+      padding: 12px 20px;
+      color: #171d2a;
+      background: #f6d77a;
+      font: bold 13px "Courier New", monospace;
+      letter-spacing: 2px;
+      cursor: pointer;
+      box-shadow: 4px 4px 0 #936b45;
+    }
+
+    button:hover { background: #ffe69a; transform: translate(-1px, -1px); }
+    button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
+
+    .help {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 2px 0;
+      color: #aab4bf;
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    .help strong { color: #f6d77a; }
+
+    @media (max-width: 600px) {
+      body { padding: 12px; }
+      .badge { display: none; }
+      .help { flex-direction: column; gap: 4px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="game-shell">
+    <header class="topline">
+      <div>
+        <h1>KIẾM SĨ</h1>
+        <p class="subtitle">ĐÊM QUÁI VẬT · RỪNG CỔ</p>
+      </div>
+      <div class="badge">ARCADE · 01</div>
+    </header>
+    <section class="frame" aria-label="Trò chơi Kiếm Sĩ">
+      <canvas id="game" width="960" height="540" aria-label="Chiến đấu với quái vật trong khu rừng"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="card">
+          <h2 id="overlay-title">ĐÊM BUÔNG XUỐNG</h2>
+          <p id="overlay-copy">Lũ quái vật tràn ra từ khu rừng cổ. Hãy sống sót và bảo vệ ngọn lửa cuối cùng!</p>
+          <button id="start-button" type="button">BẮT ĐẦU</button>
+        </div>
+      </div>
+    </section>
+    <footer class="help">
+      <span><strong>WASD / ↑↓←→</strong> Di chuyển &nbsp; <strong>SPACE</strong> Chém</span>
+      <span>Đánh bại quái vật để ghi điểm · Đừng để chúng áp sát!</span>
+    </footer>
+  </main>
+  <script>
+    (() => {
+      const canvas = document.querySelector("#game");
+      const ctx = canvas.getContext("2d");
+      const overlay = document.querySelector("#overlay");
+      const title = document.querySelector("#overlay-title");
+      const copy = document.querySelector("#overlay-copy");
+      const startButton = document.querySelector("#start-button");
+      const W = canvas.width;
+      const H = canvas.height;
+      const keys = new Set();
+      const particles = [];
+      const player = { x: W / 2, y: H / 2, speed: 220, hp: 5, maxHp: 5, facing: 1, attack: 0, cooldown: 0, hurt: 0 };
+      let enemies = [];
+      let score = 0;
+      let wave = 1;
+      let spawnTimer = 0;
+      let running = false;
+      let lastTime = 0;
+      let elapsed = 0;
+      let shake = 0;
+
+      const rand = (min, max) => min + Math.random() * (max - min);
+      const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+      function newGame() {
+        player.x = W / 2;
+        player.y = H / 2;
+        player.hp = player.maxHp;
+        player.facing = 1;
+        player.attack = 0;
+        player.cooldown = 0;
+        player.hurt = 0;
+        enemies = [];
+        particles.length = 0;
+        score = 0;
+        wave = 1;
+        spawnTimer = 1;
+        elapsed = 0;
+        shake = 0;
+        running = true;
+        overlay.hidden = true;
+        lastTime = performance.now();
+        requestAnimationFrame(loop);
+      }
+
+      function spawnEnemy() {
+        const side = Math.floor(Math.random() * 4);
+        const x = side === 0 ? -20 : side === 1 ? W + 20 : rand(20, W - 20);
+        const y = side === 2 ? -20 : side === 3 ? H + 20 : rand(30, H - 30);
+        const brute = Math.random() < Math.min(0.12 + wave * 0.015, 0.35);
+        enemies.push({
+          x, y,
+          hp: brute ? 3 : 1,
+          maxHp: brute ? 3 : 1,
+          speed: brute ? rand(35, 48) + wave * 1.4 : rand(53, 72) + wave * 1.8,
+          size: brute ? 25 : 18,
+          brute,
+          hit: 0,
+          wobble: rand(0, Math.PI * 2)
+        });
+      }
+
+      function attack() {
+        if (!running || player.cooldown > 0) return;
+        player.cooldown = 0.36;
+        player.attack = 0.19;
+        let hitSomething = false;
+        for (const enemy of enemies) {
+          const dx = enemy.x - player.x;
+          const dy = enemy.y - player.y;
+          const distance = Math.hypot(dx, dy);
+          const inFront = dx * player.facing > -8;
+          if (distance < (enemy.size + 47) && inFront && Math.abs(dy) < 52) {
+            enemy.hp -= 1;
+            enemy.hit = 0.15;
+            enemy.x += player.facing * 14;
+            hitSomething = true;
+            if (enemy.hp <= 0) {
+              score += enemy.brute ? 30 : 10;
+              burst(enemy.x, enemy.y, enemy.brute ? "#d98458" : "#b8d76a", 9);
+            } else {
+              burst(enemy.x, enemy.y, "#f5d477", 4);
+            }
+          }
+        }
+        enemies = enemies.filter(enemy => enemy.hp > 0);
+        if (hitSomething) shake = 0.08;
+      }
+
+      function burst(x, y, color, count) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = rand(35, 130);
+          particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: rand(0.18, 0.48), color });
+        }
+      }
+
+      function update(dt) {
+        elapsed += dt;
+        wave = 1 + Math.floor(score / 100);
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnEnemy();
+          spawnTimer = Math.max(0.38, 1.15 - wave * 0.055) * rand(0.72, 1.22);
+        }
+
+        let mx = 0;
+        let my = 0;
+        if (keys.has("arrowleft") || keys.has("a")) mx -= 1;
+        if (keys.has("arrowright") || keys.has("d")) mx += 1;
+        if (keys.has("arrowup") || keys.has("w")) my -= 1;
+        if (keys.has("arrowdown") || keys.has("s")) my += 1;
+        if (mx !== 0 || my !== 0) {
+          const length = Math.hypot(mx, my);
+          player.x += mx / length * player.speed * dt;
+          player.y += my / length * player.speed * dt;
+          if (mx !== 0) player.facing = Math.sign(mx);
+        }
+        player.x = clamp(player.x, 22, W - 22);
+        player.y = clamp(player.y, 52, H - 24);
+        player.attack = Math.max(0, player.attack - dt);
+        player.cooldown = Math.max(0, player.cooldown - dt);
+        player.hurt = Math.max(0, player.hurt - dt);
+        shake = Math.max(0, shake - dt);
+
+        for (const enemy of enemies) {
+          enemy.wobble += dt * 7;
+          enemy.hit = Math.max(0, enemy.hit - dt);
+          const dx = player.x - enemy.x;
+          const dy = player.y - enemy.y;
+          const distance = Math.hypot(dx, dy) || 1;
+          enemy.x += dx / distance * enemy.speed * dt;
+          enemy.y += dy / distance * enemy.speed * dt;
+          if (distance < enemy.size + 12 && player.hurt <= 0) {
+            player.hp -= 1;
+            player.hurt = 0.9;
+            player.x -= dx / distance * 27;
+            player.y -= dy / distance * 27;
+            burst(player.x, player.y, "#ef6870", 8);
+            shake = 0.16;
+            if (player.hp <= 0) endGame();
+          }
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= 0.94;
+          p.vy *= 0.94;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+      }
+
+      function endGame() {
+        running = false;
+        overlay.hidden = false;
+        title.textContent = "KIỆT SỨC!";
+        copy.textContent = `Bạn đã hạ ${score} điểm quái vật ở đợt ${wave}. Nghỉ một chút rồi quay lại khu rừng nhé!`;
+        startButton.textContent = "CHƠI LẠI";
+      }
+
+      function drawBackground() {
+        ctx.fillStyle = "#182b35";
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#1c3038";
+        for (let y = 55; y < H; y += 42) {
+          for (let x = (Math.floor(y / 42) % 2) * 28; x < W; x += 56) {
+            ctx.fillRect(x, y, 2, 2);
+          }
+        }
+        ctx.fillStyle = "#263a3c";
+        for (let i = 0; i < 16; i++) {
+          const x = ((i * 193 + 61) % W);
+          const y = 68 + ((i * 97 + 13) % (H - 88));
+          ctx.fillRect(x, y, 3, 3);
+          ctx.fillStyle = "#33423d";
+          ctx.fillRect(x - 5, y + 4, 13, 3);
+          ctx.fillStyle = "#263a3c";
+        }
+        ctx.fillStyle = "#26332f";
+        for (let x = 0; x < W; x += 32) {
+          ctx.fillRect(x, 0, 17, 47);
+          ctx.fillRect(x + 5, 47, 3, 5);
+        }
+        ctx.fillStyle = "#c8a75d";
+        ctx.fillRect(0, 50, W, 2);
+        ctx.fillStyle = "#f4d786";
+        ctx.fillRect(0, 50, W, 1);
+        ctx.fillStyle = "#293630";
+        for (let x = 14; x < W; x += 67) {
+          ctx.fillRect(x, H - 35, 21, 20);
+          ctx.fillRect(x + 6, H - 41, 9, 8);
+        }
+        ctx.fillStyle = "#64705a";
+        for (let x = 20; x < W; x += 67) ctx.fillRect(x, H - 35, 3, 3);
+      }
+
+      function drawPlayer() {
+        const x = Math.round(player.x);
+        const y = Math.round(player.y + Math.sin(elapsed * 9) * 1.5);
+        ctx.fillStyle = "#111820";
+        ctx.fillRect(x - 11, y + 13, 22, 5);
+        if (player.hurt > 0 && Math.floor(player.hurt * 16) % 2 === 0) return;
+        ctx.fillStyle = "#36485b";
+        ctx.fillRect(x - 8, y - 7, 16, 20);
+        ctx.fillStyle = "#687f87";
+        ctx.fillRect(x - 6, y - 5, 12, 14);
+        ctx.fillStyle = "#d9b786";
+        ctx.fillRect(x - 6, y - 19, 12, 12);
+        ctx.fillStyle = "#382e35";
+        ctx.fillRect(x - 7, y - 21, 14, 5);
+        ctx.fillRect(x + player.facing * 2, y - 14, 2, 2);
+        ctx.fillStyle = "#8b463e";
+        ctx.fillRect(x - 7, y - 2, 14, 3);
+        ctx.fillStyle = "#252e3d";
+        ctx.fillRect(x - 7, y + 12, 5, 6);
+        ctx.fillRect(x + 2, y + 12, 5, 6);
+
+        const swordX = x + player.facing * 12;
+        if (player.attack > 0) {
+          ctx.save();
+          ctx.translate(swordX, y - 5);
+          ctx.scale(player.facing, 1);
+          ctx.fillStyle = "#fff0a7";
+          ctx.fillRect(0, -22, 5, 30);
+          ctx.fillStyle = "#d2e8e8";
+          ctx.fillRect(2, -22, 3, 25);
+          ctx.fillStyle = "#8c513d";
+          ctx.fillRect(-2, 3, 10, 4);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = "#d2e8e8";
+          ctx.fillRect(swordX, y - 14, 4, 22);
+          ctx.fillStyle = "#8c513d";
+          ctx.fillRect(swordX - 2, y + 5, 8, 4);
+        }
+      }
+
+      function drawEnemy(enemy) {
+        const x = Math.round(enemy.x);
+        const y = Math.round(enemy.y + Math.sin(enemy.wobble) * 2);
+        const s = enemy.size;
+        ctx.fillStyle = "#111820";
+        ctx.fillRect(x - s * 0.55, y + s * 0.48, s * 1.1, 5);
+        ctx.fillStyle = enemy.hit > 0 ? "#fff0a7" : enemy.brute ? "#7d4e4c" : "#65774a";
+        ctx.fillRect(x - s / 2, y - s / 2, s, s);
+        ctx.fillStyle = enemy.hit > 0 ? "#fff0a7" : enemy.brute ? "#a96658" : "#90a75b";
+        ctx.fillRect(x - s / 2 + 4, y - s / 2 + 4, s - 8, s - 8);
+        ctx.fillStyle = "#26302b";
+        ctx.fillRect(x - s / 2 + 3, y - s / 2 - 4, 5, 8);
+        ctx.fillRect(x + s / 2 - 8, y - s / 2 - 4, 5, 8);
+        ctx.fillStyle = "#f5d477";
+        ctx.fillRect(x - 5, y - 2, 3, 3);
+        ctx.fillRect(x + 3, y - 2, 3, 3);
+        if (enemy.brute) {
+          ctx.fillStyle = "#e3c4a0";
+          ctx.fillRect(x - 5, y + 6, 10, 3);
+          ctx.fillStyle = "#e86f62";
+          ctx.fillRect(x - 2, y + 7, 4, 2);
+          ctx.fillStyle = "#0e151b";
+          ctx.fillRect(x - 15, y - s / 2 - 10, 30, 3);
+          ctx.fillStyle = "#e16b58";
+          ctx.fillRect(x - 15, y - s / 2 - 10, 30 * enemy.hp / enemy.maxHp, 3);
+        }
+      }
+
+      function drawHud() {
+        ctx.fillStyle = "#101820d9";
+        ctx.fillRect(16, 14, 220, 48);
+        ctx.strokeStyle = "#68716a";
+        ctx.strokeRect(16.5, 14.5, 219, 47);
+        ctx.font = "bold 13px Courier New";
+        ctx.fillStyle = "#f5f0d7";
+        ctx.fillText("SINH LỰC", 27, 33);
+        for (let i = 0; i < player.maxHp; i++) {
+          const x = 27 + i * 22;
+          ctx.fillStyle = i < player.hp ? "#e16b58" : "#493b3b";
+          ctx.fillRect(x, 42, 15, 11);
+          ctx.fillStyle = i < player.hp ? "#ff9c78" : "#594646";
+          ctx.fillRect(x + 3, 44, 4, 3);
+        }
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#f6d77a";
+        ctx.font = "bold 16px Courier New";
+        ctx.fillText(`ĐIỂM  ${String(score).padStart(4, "0")}`, W - 22, 34);
+        ctx.fillStyle = "#c1c9c4";
+        ctx.font = "12px Courier New";
+        ctx.fillText(`ĐỢT ${String(wave).padStart(2, "0")}`, W - 22, 54);
+        ctx.textAlign = "left";
+      }
+
+      function draw() {
+        ctx.save();
+        if (shake > 0) ctx.translate(rand(-3, 3), rand(-3, 3));
+        drawBackground();
+        for (const enemy of enemies) drawEnemy(enemy);
+        drawPlayer();
+        for (const p of particles) {
+          ctx.globalAlpha = clamp(p.life * 3, 0, 1);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(Math.round(p.x), Math.round(p.y), 4, 4);
+        }
+        ctx.globalAlpha = 1;
+        drawHud();
+        ctx.restore();
+      }
+
+      function loop(now) {
+        if (!running) return;
+        const dt = Math.min((now - lastTime) / 1000, 0.04);
+        lastTime = now;
+        update(dt);
+        draw();
+        if (running) requestAnimationFrame(loop);
+      }
+
+      window.addEventListener("keydown", event => {
+        const key = event.key.toLowerCase();
+        if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
+        keys.add(key);
+        if (key === " " && !event.repeat) attack();
+      });
+      window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+      window.addEventListener("blur", () => keys.clear());
+      startButton.addEventListener("click", newGame);
+      draw();
+    })();
+  </script>
+</body>
+</html>
